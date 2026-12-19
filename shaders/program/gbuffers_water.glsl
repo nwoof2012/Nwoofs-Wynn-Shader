@@ -31,6 +31,7 @@
 
     uniform int worldTime;
     uniform int frameCounter;
+    uniform float frameTimeCounter;
     uniform float frameTime;
 
     uniform float viewWidth;
@@ -164,13 +165,18 @@
                     uvY * step(max(an.x, an.z), an.y) +
                     uvZ * step(max(an.x, an.y), an.z);
 
-                vec4 noiseMapA = texture2D(water, (waterUV + ((frameCounter)/90f)*0.5f) * 0.035f);
-                vec4 noiseMapB = texture2D(water, (waterUV - ((frameCounter)/90f)*0.5f) * 0.035f);
+                vec2 waterUV1 = waterUV * 0.25 + vec2(frameTimeCounter * 0.04, frameTimeCounter * 0.02);
+                vec2 waterUV2 = waterUV * 0.7 - vec2(frameTimeCounter * 0.03, -frameTimeCounter * 0.05);
 
-                vec4 finalNoise = noiseMapA * noiseMapB * 2 - 1;
-                newNormal = tbnMatrix * finalNoise.xyz;
+                //vec3 waterNormal = normalize2(vec3(waterShadingHeight * 0.65, 1.0, waterShadingHeight * 0.65));
 
-                newNormal = (gbufferModelViewInverse * vec4(newNormal,1.0)).xyz;
+                vec3 noiseMapA = texture2D(water, (waterUV + ((frameCounter)/90f)*0.5f) * 0.035f).xyz;
+                vec3 noiseMapB = texture2D(water, (waterUV - ((frameCounter)/90f)*0.5f) * 0.035f).xyz;
+
+                vec3 finalNoise = noiseMapA * noiseMapB * 2 - 1;
+                newNormal = normalize2((gbufferModelViewInverse * vec4(tbnMatrix * finalNoise.xyz, 1.0)).xyz);
+
+                //newNormal = (gbufferModelViewInverse * vec4(newNormal,1.0)).xyz;
             #endif
         } else {
             albedo = texture2D(colortex0, TexCoords) * Color;
@@ -353,6 +359,22 @@
         return vec3(0.0, waveHeight, 0.0);
     }
 
+    vec3 calcWaveHeight(vec3 p, vec2 waveDir, float steepness, float waveLength) {
+        float k = 2.0 * PI / waveLength;
+        float c = sqrt(9.8 / k);
+        vec2 d = normalize(waveDir);
+        
+        float f = k * (dot(d, p.xz) - c * frameTimeCounter * 0.25);
+
+        float a = steepness / k;
+
+        return normalize(vec3(
+            d.x * (a * cos(f)),
+            a * sin(f),
+            d.y * (a * cos(f))
+        ));
+    }
+
     void main() {
         gl_Position = ftransform();
         TexCoords = gl_MultiTexCoord0.st;
@@ -374,8 +396,9 @@
             isWaterBlock = 1f;
             isWater = 1f;
             #ifdef WATER_WAVES
-                vec3 waterHeight = waterDisplace(world_pos);
+                vec3 waterHeight = (calcWaveHeight(world_pos, vec2(1.0, 0.5), 1, 1.5) * calcWaveHeight(world_pos, -vec2(0.6, 1.0), 1, 0.75) * 0.1 - 0.2) * vec3(0, 1, 0);
                 vec4 wavePos = vec4(view_pos + (gbufferModelView * vec4(waterHeight,0.0)).xyz,1.0);
+                wavePos = vec4(mix2(wavePos.xyz, view_pos, smoothstep(64, 80, length(view_pos))),1.0);
                 gl_Position = gbufferProjection * wavePos;
                 waterShadingHeight = distance(view_pos, wavePos.xyz);
             #endif

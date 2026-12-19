@@ -16,7 +16,7 @@
             
             float aoValue = 1.0;
             #if AO > 0
-                aoValue = mix2(fastBilateral(cSampler15,uv,25.0,1.0).z, texture2D(colortex6,uv).z, depthMask);
+                aoValue = mix2(fastBilateral(colortex21,uv,25.0,1.0).z, texture2D(colortex21,uv).x, depthMask);
                 float detectSky = texture2D(colortex5, uv).g;
                 aoValue = mix2(aoValue, 1.0, detectSky);
                 //aoValue = texture2D(colortex6,TexCoords).z;

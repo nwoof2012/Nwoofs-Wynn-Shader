@@ -28,6 +28,7 @@
     #include "/lib/colorFunctions.glsl"
 
     uniform float frameTimeCounter;
+    uniform int frameCounter;
     uniform float frameTime;
     uniform int worldTime;
 
@@ -114,6 +115,17 @@
 
     #include "/lib/lighting/lighting.glsl"
 
+    uniform mat4 shadowProjectionInverse;
+    uniform mat4 shadowModelViewInverse;
+
+    uniform mat4 shadowProjection;
+    uniform mat4 shadowModelView;
+
+    uniform sampler2D shadowtex0;
+    uniform sampler2D shadowtex1;
+
+    #include "/lib/lighting/volumetricLight.glsl"
+    
     vec4 triplanarTexture(vec3 worldPos, vec3 normal, sampler2D tex, float scale) {
         normal = abs(normal);
         normal = normal / (normal.x + normal.y + normal.z + 0.0001);
@@ -507,15 +519,6 @@
         return color;
     }
 
-    uniform mat4 shadowProjectionInverse;
-    uniform mat4 shadowModelViewInverse;
-
-    uniform mat4 shadowProjection;
-    uniform mat4 shadowModelView;
-
-    uniform sampler2D shadowtex0;
-    uniform sampler2D shadowtex1;
-
     uniform sampler2D shadowcolor0;
 
     in vec3 Tangent;
@@ -670,6 +673,12 @@
         vec4 clipSpace = vec4(ndc, depth, 1.0);
         vec4 viewSpace = gbufferProjectionInverse * clipSpace;
         return viewSpace.xyz / viewSpace.w;
+    }
+
+    vec3 getViewPos(vec2 uv, float depth) {
+        vec3 ndc = vec3(uv, depth) * 2.0 - 1.0;
+        vec4 viewPos = gbufferProjectionInverse * vec4(ndc, 1.0);
+        return viewPos.xyz/viewPos.w;
     }
 
     #include "/lib/lighting/ambientOcclusion.glsl"
@@ -868,10 +877,8 @@
     void main() {
         timeFunctionFrag();
         vec3 color = pow2(texture2D(colortex0, texCoord).rgb,vec3(GAMMA));
-        //vec3 sky_color = textureLod(colortex0, texCoord,6).rgb;
         mediump float depth = texture2D(depthtex0, texCoord).r;
         mediump float depth2 = texture2D(depthtex1, texCoord).r;
-        //globalDepthMask = getDepthMask(depthtex1, colortex13);
         globalDepthMask2 = getDepthMask1(depthtex1, colortex13);
         linearDepth0 = linearizeDepth(depth, near, far);
         linearDepth1 = linearizeDepth(depth2, near, far);
@@ -883,42 +890,15 @@
 
         Normal = texture2D(colortex1, texCoord).rgb * 2.0f -1.0f;
 
-        //vec3 shadowLightDirection = normalize2(mat3(gbufferModelViewInverse) * shadowLightPosition);
-        
-        //shadowLightDirection = abs(shadowLightDirection);
-
-        //mediump float cloud_time = CLOUD_SPEED * float(frameTimeCounter) * 1.25;
-
         vec4 finalLight = vec4(0.0);
 
-        //vec3 softNormal = blurNormals(texCoord, 15.0, 2);
-
-        //vec3 sunWorldPos = mat3(gbufferModelViewInverse) * sunPosition;
         vec3 sunWorldDir = normalize2(mat3(gbufferModelViewInverse) * sunPosition);
 
-        //vec3 moonWorldPos = -sunWorldPos;
-        //vec3 moonWorldDir = -sunWorldDir;
-
-        //vec3 viewPos = screenToView(texCoord, depth);
-
-        //vec3 footPos = (gbufferModelViewInverse * vec4(viewPos,1.0)).xyz;
-
-        //vec3 worldPos = footPos + cameraPosition;
-
-        //mediump float lightMask = dot(shadowLightDirection, Normal);
-        //lightMask = clamp(lightMask, 0.0, 1.0);
-
         vec4 lightTex = texture2D(colortex13, texCoord);
-
-        //mediump float isFoliage = 1 - lightTex.b;
 
         mediump float sunlightMask = max(dot(sunWorldDir, Normal),0.0);
         sunlightMask = clamp((sunlightMask + 0.35) / 1.35, 0.0, 1.0);
         sunlightMask = pow2(sunlightMask, 0.65);
-
-        //mediump float moonNdotL = max(dot(moonWorldDir, Normal),0.0);
-        //moonNdotL = pow2(moonNdotL, 0.8);
-        //moonNdotL = clamp(moonNdotL, 0.0, 1.0);
 
         #if DEBUG == 1 && DEBUG_MODE == 12
             outcolor = vec4(sunlightMask);
@@ -927,11 +907,8 @@
 
         vec3 dynamicLight = vec3(0.0);
 
-        //vec4 cloudsNormal;
-
         mediump float detectSky = texBuffer5.g;
 
-        //vec4 pos = vec4(footPos, 1.0);
         vec4 pos = vec4(texCoord, depth, 1.0) * 2 - 1;
         pos.xyz = projectAndDivide(gbufferProjectionInverse, pos.xyz);
         vec3 viewPos = pos.xyz;
@@ -945,21 +922,7 @@
         vec3 rayDir = normalize2(pos.xyz);
         float rayY = rayDir.y >= 0.0 ? max(rayDir.y, 0.001) : min(rayDir.y, -0.001);
 
-        //vec2 uv = rayDir.xz*1/rayY + frameTimeCounter * CLOUD_SPEED * 0.005;
-        //vec2 uv2 = rayDir.xz*1/rayY - frameTimeCounter * CLOUD_PERMUTATION_SPEED * 0.05;
-
-        //vec3 p = vec3(uv, 0);
-
-        //p.xy -= cloud_time;
-        //p.xy = fract(p.xy);*/
-
         vec4 clouds = vec4(0.0);
-        
-        /*vec4 clouds2 = vec4(0.0);
-
-        vec3 light = vec3(0.0);
-
-        float cloudShadows = 0.0;*/
         
         vec3 color2 = color.rgb;
 
@@ -968,12 +931,6 @@
         vec4 lightColorTex = texture2D(colortex2, texCoord);
 
         vec3 decodedLight = decodeLight(lightColorTex.xyz,MAX_LIGHT);
-
-        //float sun_dot = clamp(dot(rayDir, sunWorldDir),0,1);
-        
-        /*#if BKG_CLOUDS == 1
-            //if(detectSky == 1.0 && clouds.a < 1.0) clouds2 = renderVolumetricClouds(p, rayDir, sunWorldPos, cloud_time);
-        #endif*/
     
         if(detectSky > 0.0) {
             #ifdef AURORA_BOREALIS
@@ -1009,9 +966,6 @@
             #endif
             #if CLOUD_STYLE == 1
                 clouds = bilinearFilter(colortex16, texCoord, vec2(viewWidth, viewHeight)/CLOUD_RESOLUTION_REDUCTION);
-                //clouds = renderVolumetricClouds(p, rayDir, sunWorldPos, cloud_time);
-                
-                //clouds = mix2(clouds2, clouds, clouds.a);
 
                 vec3 sunColor = mix2(sunlightAlbedo, vec3(0.2,0.5,0.7) * 8, rainFactor * 0.5);
 
@@ -1019,18 +973,10 @@
 
                 vec3 sunLighting = sunColor*decodedLight * (1-rainFactor) * (1 - clouds.a);
 
-                //imageStore(cimage9, ivec2(texCoord * vec2(viewWidth, viewHeight)/CLOUD_RESOLUTION_REDUCTION), clouds);
-
-                //clouds = texture2D(cSampler9, texCoord);
-
-                //vec3 skyColor = color2;
-
                 color2 = mix2(color2, clouds.rgb,clouds.a);
-                //color2 = mix2(color2, skyColor, pow2(1.0-rayDir.y, 4.0));
 
                 #if LIGHTING_MODE > 0
                     #ifdef VOLUMETRIC_LIGHTING
-                        //finalLight3 = vec4(mix2(sunLighting, decodedLight*lightColorTex.a + light, 1 - clouds.a),lightColorTex.a);
                         finalLight3 = vec4(mix2(vec3(0.0), sunLighting, pow2(1 - clouds.a, 2.2)), 1.0);
                     #else
                         finalLight3 = vec4(mix2(vec3(0.0), decodeLight(lightColorTex.xyz,MAX_LIGHT), 1 - clouds.a),1.0);
@@ -1048,52 +994,25 @@
             return;
         }
 
-        //vec3 sunLight = sunlightAlbedo * sunlightMask;
-
         vec3 moonDirect = sunlightAlbedo * -sunlightMask;
         vec3 nightLight = moonDirect * 0.26 + skyInfluenceColor * 0.2;
 
         vec2 lightmap = lightTex.rg;
         mediump float isCave = 1 - lightmap.g;
 
-        vec4 sunClipPos = gbufferProjection * vec4(sunPosition,1.0);
-        vec3 sunNDC = sunClipPos.xyz / sunClipPos.w;
-        vec2 sunScreenPos = sunNDC.xy * 0.5 + 0.5;
-
-        //mediump float timeDistance = abs(worldTime - 6000);
-        //mediump float maxTimeDistance = 6000.0;
-        //mediump float timeBlendFactor = smoothstep(0.75,1.0,timeDistance/maxTimeDistance);
-
         mediump float lightBlend = (1 - timeBlendFactor) * isCave;
-
-        //mediump float minLight = MIN_LIGHT;
-        //if(isBiomeEnd) minLight = SE_MIN_LIGHT;
-
-        //mediump float detectEntity = texture2D(colortex12, texCoord).g;
-        //sunlightMask = mix2(sunlightMask, 1.0, detectEntity);
-
-        //vec3 worldShadow = GetShadow(depth2, footPos, Normal, sunWorldPos, sunWorldDir);
 
         vec3 worldShadow = max(fastBilateral(colortex14,texCoord,250.0,1.0).xyz, vec3(rainFactor));
 
         float shadowLerp = clamp(length(mix2(worldShadow * sunlightMask,vec3(0.0),timeBlendFactor)),0,1);
         shadowLerp = mix2(shadowLerp, 0.0, rainFactor);
         shadowLerp = mix2(shadowLerp, 1.0 - timeBlendFactor, step(1.0, depth2));
+        shadowLerp *= 1 - isCave;
 
         #if DEBUG == 1 && DEBUG_MODE == 11
             outcolor = vec4(shadowLerp);
             return;
         #endif
-
-        /*vec3 ambientLight = mix2(vec3(AMBIENT_LIGHT_R, AMBIENT_LIGHT_G, AMBIENT_LIGHT_B)*SHADOW_BRIGHTNESS, sunlightAlbedo*1.5, max(vec3(step(isFoliage, 0.5)),shadowLerp));
-
-        if(isFoliage < 1.0 || texture2D(colortex12, texCoord).g > 0.5) ambientLight = mix2(vec3(AMBIENT_LIGHT_R, AMBIENT_LIGHT_G, AMBIENT_LIGHT_B)*SHADOW_BRIGHTNESS, sunlightAlbedo*1.5, 1 - shadowLerp);
-
-        vec3 totalSunlight = mix2(sunLight*0.9, vec3(0.0),1 - shadowLerp.x * lightMask);
-        if(isFoliage < 1.0 || texture2D(colortex12, texCoord).g > 0.5) totalSunlight = mix2(sunlightAlbedo*0.9, vec3(0.0),1 - shadowLerp.x);
-        if(detectSky != 1.0 && depth2 == 1.0) {
-            totalSunlight = vec3(0);
-        }*/
 
         float isStainedGlass = texBuffer7.b;
 
@@ -1113,93 +1032,25 @@
 
         vec3 totalSunlight = mix2(sunlightAlbedo*mix2(1.05, 1.0, isStainedGlass), nightLight*0.375,timeBlendFactor);
         totalSunlight = mix2(totalSunlight,shadowColor*SHADOW_BRIGHTNESS, 1 - shadowLerp);
-        /*if(detectSky == 1.0 && depth2 == 1.0) {
-            totalSunlight = vec3(0);
-        }*/
-
-        //vec3 worldRight = rightVector(footPos);
-        //vec3 viewRight = worldToView(worldRight);
-
-        //vec3 godrayAmount = calcGodrays(texCoord, sunScreenPos, footPos, worldRight, sunWorldPos, sunlightAlbedo) * shadowLerp;
 
         #if DEBUG == 1 && DEBUG_MODE == 10
             outcolor = vec4(totalSunlight,1.0);
             return;
         #endif
-
-        //vec3 naturalLight = mix2(sky_color * lightIntensity, ambientLight*minLight, smoothstep(0.0, 0.4, pow2(lightmap.g,1/2.2)));
         
         #if LIGHTING_MODE == 1
             dynamicLight = pow2(decodedLight, vec3(GAMMA)) * AdjustLightmap(lightmap).x;
             dynamicLight = mix2(dynamicLight, dynamicLight * 2, waterTest);
-            //dynamicLight = mix2(dynamicLight, min(dynamicLight, vec3(MAX_LIGHT*0.1)), detectEntity);
-
-            //dynamicLight = mix2(dynamicLight, vec3(0.0), step(1.0, depth2));
         #endif
 
-        //#if CLOUD_STYLE == 1
-            /*cloudShadows = getCloudShadow(pos.xyz, rayDir, sunWorldDir, cloud_time);
-            shadowLerp *= cloudShadows;
-            godrayAmount *= cloudShadows;*/
-        //#endif
-
-        /*for(float t = 0.0; t < 1.0; t += stepSize) {
-            vec2 sampleUV = clamp(texCoord + worldToScreen(scatterDir) * t,0,1);
-            vec3 sampleLight = sunlightAlbedo;
-            scattered += sampleLight * pow2(decay, t / stepSize);
-        }*/
-
         #if LIGHTING_MODE == 1
-            /*#ifdef VOXY
-                float isLit = 1 - detectSky;
-            #else
-                float isLit = 1 - detectSky * step(1.0, depth2);
-            #endif*/
             vec2 res = vec2(1080/viewHeight * viewWidth, 1080);
-            /*vec3 bounce =
-            (texture2D(colortex0, texCoord + vec2( 2, 1)/res).rgb +
-            texture2D(colortex0, texCoord + vec2(-2, 1)/res).rgb +
-            texture2D(colortex0, texCoord + vec2( 0, 3)/res).rgb)/3;*/
-
-            //mediump float shadowBright = SHADOW_BRIGHTNESS;
-            
-            //vec4 vanilla = vanillaLight(1 - lightmap);
-            //mediump float shadowSize = shadowLerp;
-            //if(depth >= 1.0) shadowSize = 1.0 - timeBlendFactor;
-            //mediump float dynamicLightBlend = 1 - smoothstep(minLight, 1.0, length(vanilla) - length(finalLight));
-            //dynamicLightBlend = mix2(dynamicLightBlend * isCave,1.0, step(isFoliage, 0.5));
-            //vec4 scatterLight = vec4(dynamicLightBlend * scattered * (1 - step(1.0, getDepthMask(depthtex0, cSampler11))) * (1 - timeBlendFactor) * mix2(dot(sunWorldPos, Normal), 1.0, step(isFoliage, 0.5)), 1.0);
-            //scatterLight = mix2(scatterLight, vec4(vec3(0.0),1.0), 1 - shadowSize);
-            //finalLight = mix2(finalLight, vanilla*0.75, dynamicLightBlend);
-            //finalLight += scatterLight;
-            //vec3 lightVariation = 0.875 + lightNoise(worldPos, Normal) * 0.25;
-            //if(isBiomeEnd) lightVariation = 0.75 + lightNoise(worldPos, Normal) * 0.5;
-            //finalLight.xyz *= lightVariation + bounce * 0.25;
-
-            //if(texture2D(depthtex1, texCoord).x >= 1.0 && texture2D(depthtex0, texCoord).x < 1.0) finalLight.xyz = vec3(0.0);
-
-            //vec3 sunViewDir = normalize2(sunPosition);
-
-            //float distanceFromCamera = distance(cameraPosition*2.0, worldPos);
 
             float haze = clamp(pow2(getDistMask(texBuffer6.y) /70.0,0.75), 0.0, 1.0);
 
-            //float fresnel = pow2(1.0 - dot(Normal, viewDir),2.0);
-
-            //float spec = pow2(max(dot(reflect(sunViewDir,abs(viewNormal)),viewDir),0.0),1.0) * 0.03;
-            //spec *= mix2(0.3, 1.0, fresnel);
-
-            //float grazing = pow2(1.0 - abs(dot(viewNormal, viewDir)),0.75);
-
             vec2 triplanarCoords = triplanarUVs(worldPos, Normal, 1.0).xy;
 
-            //float lightVariation = texture2D(noisec, triplanarCoords * 0.05).x;
-
             lightBlend = max(lightBlend * (1 - isCave),timeBlendFactor);
-
-            //if(depth == 1.0 && detectSky == 0.0) lightBlend2 = 0.0;
-
-            //vec4 finalLight2 = finalLight;
 
             finalLight.xyz += mix2(totalSunlight, vec3(0.0), lightBlend);
 
@@ -1207,31 +1058,10 @@
 
             if(depth >= 1.0) finalLight.xyz *= mix2(1.0, 0.5, timeBlendFactor);
 
-            /*if(isBiomeEnd) {
-                //scatterLight *= 0.0025;
-                //finalLight2 *= 0.6;
-            }*/
-
             finalLight.w = 1.0;
-
-            //vec3 LightmapColor3 = calcRim(viewDir, viewNormal, finalLight2.xyz, vec3(1.0, 0.9, 0.8));
-
-            //LightmapColor3 = calcSpec(viewDir, normalize2(sunPosition), viewNormal, LightmapColor3, vec3(1.0, 0.9, 0.8), 1.25);
-
-            //float luma = dot(color.xyz, vec3(0.299, 0.587, 0.114));
-            //color.xyz *= mix2(1.0, 0.55, rainWetness);
-            //color.xyz = mix2(vec3(luma), color.xyz, mix2(1.0, 1.15, rainWetness));
 
             float roughness = decodeDist(texBuffer7.y,128);
             float specIntensity = decodeDist(texBuffer7.z,2);
-
-            //roughness = mix2(roughness, max(roughness * 0.35, 0.08), rainWetness);
-            //specIntensity = mix2(specIntensity, specIntensity * 2.0 + 0.08, rainWetness);
-
-            //float noiseValue = texture2D(randnoisea, triplanarCoords * 0.015).x;
-            //float noiseMod = clamp(pow2(texture2D(noiseb, triplanarCoords * 0.005).x * 2.0,2.0),0,1);
-            //noiseValue *= mix2(0.0, 1.0, noiseMod);
-            //specIntensity *= mix2(0.65, 1.0, noiseValue);
 
             vec3 footDir = normalize2(footPos);
 
@@ -1242,10 +1072,6 @@
             }
 
             float fresnel = pow2(1.0 - max(dot(viewDir, viewNormal), 0.0), 5.0);
-
-            //float wetSpec = pow2(max(dot(reflect(-viewDir, viewNormal), vec3(0, -1, 0)), 0.1), 0.1);
-            //float wetSpec = specFactor(normalize2(worldPos - cameraPosition), normalize2(sunWorldPos), Normal, roughness * 0.5, 1.0);
-            //wetSpec = max(wetSpec * mix2(1.0, 4.0, noiseValue * (pow2(1 - noiseMod, 0.5) * 0.75 + 0.25)), 0.5);
 
             if(rainFactor > 0.0) {
                 float upward = smoothstep(0.35, 0.9, Normal.y);
@@ -1283,97 +1109,20 @@
                 finalLight.xyz += specColor * step(depth2, depth);
             }
 
-            //specAmount = clamp(specAmount, 0, 1.0);
-
-            //finalLight2.xyz = mix2(finalLight2.xyz, vec3(1.0), specAmount);
-
-            //if(depth2 == 1.0) finalLight *= (1 - texture2D(colortex10, texCoord).x);
-
-            //finalLight.xyz /= 3;
-            //if(depth2 < 1.0) finalLight.xyz /= 3; else finalLight.xyz /= 3;
-
-            //finalLight.xyz += spec * (1 - lightBlend2);
-
-            //finalLight.xyz *= mix2(mix2(0.85, 1.15, grazing),1.0, 1 - lightBlend2);
-
-            //if(depth2 < 1.0) finalLight.xyz *= mix2(0.9, 1.1, lightVariation);
-
-            //if(texture2D(colortex12, texCoord).b == 1.0 && depth2 != 1.0) finalLight.xyz = vec3(0.0);
-
             if(seFactor < 1.0) color.xyz = mix2(mix2(color.xyz, skyInfluenceColor, haze*0.05), color.xyz, seFactor);
-
-            //if(detectSky == 1.0 && depth2 == 1.0) finalLight2.xyz = decodeLight(dynamicLight,MAX_LIGHT);
-
-            //if(detectEntity == 1.0) finalLight.xyz *= mix2(1.0, 0.75/MAX_LIGHT, smoothstep(0.5, 0.55, 1 - lightmap.r));
 
             finalLight.xyz = mix2(finalLight.xyz, vec3(0.0), isCave);
 
-            //finalLight.xyz *= mix2(0.75, 1.25, aoHash(texCoord/vec2(1.0,viewPos.z)));
-
             finalLight.xyz *= mix2(1.0, 0.75, waterTest);
-
-            //finalLight2.xyz += godrayAmount;
-
-            //naturalLight = mix2(finalLight, finalLight * 1.5, detectEntity);
             
             finalLight.xyz += dynamicLight*8;
-
-            //finalLight = mix2(finalLight, finalLight * 1.5, detectEntity);
-
-            //finalLight = mix2(finalLight, finalLight2, isLit);
-            //finalLight = mix2(finalLight, finalLight3, detectSky);
-
-            /*float up    = clamp(Normal.y, 0.0, 1.0);
-            float side  = 1.0 - abs(Normal.y);
-            float down  = clamp(-Normal.y, 0.0, 1.0);*/
-
-            /*vec3 hemi =
-                up   * vec3(0.55, 0.68, 0.95) +
-                side * vec3(0.35, 0.45, 0.60) +
-                down * vec3(0.18, 0.16, 0.13);*/
-
-            //finalLight.xyz += hemi * 0.05;
-            /*mediump float lightBlend2 = max(1 - length(shadowLerp),timeBlendFactor);
-            if(depth == 1.0 && detectSky == 0.0) lightBlend2 = 0.0;
-            finalLight += vec4(mix2(totalSunlight*1.25, ambientLight*shadowBright * 0.75,lightBlend2),1.0);
-            if(texture2D(depthtex1, texCoord).x < 1.0) finalLight.xyz = mix2(finalLight.xyz, ambientLight*minLight, isCave);
-            finalLight.xyz = max(finalLight.xyz, naturalLight);
-            //finalLight.a = 1.0;
-            if(texture2D(depthtex1, texCoord).x < 1.0 || (texture2D(colortex12, texCoord).g == 1.0 && texture2D(depthtex1, texCoord).x >= 1.0)) finalLight.xyz += min(dynamicLight*4, vec3(MAX_LIGHT));
-            //if(isFoliage < 1.0 || texture2D(colortex12, texCoord).g > 0.5) finalLight.xyz *= max(vec3(AMBIENT_LIGHT_R,AMBIENT_LIGHT_G,AMBIENT_LIGHT_B) * shadowBright, shadowLerp);
-            if(texture2D(colortex12, texCoord).g > 0.5) finalLight *= max(shadowBright * 2.25, shadowSize * mix2(0.25, 1.0, clamp(dot(sunWorldPos, texture2D(colortex1, texCoord).xyz * 2 - 1),0,1)));
-            finalLight *= mix2(0.9, 0.95, 1 - shadowSize);
-            if(detectEntity > 0) finalLight.xyz = max(finalLight.xyz, ambientLight*minLight * 2.2);
-            finalLight.xyz = mix2(finalLight.xyz, mix2(totalSunlight*1.25, ambientLight*shadowBright * 0.75,lightBlend2), texture2D(colortex12, texCoord).b);
-            //finalLight.xyz = lightFlicker(finalLight.xyz);
-            finalLight.xyz *= 1.0 + 0.1 * calcRandom3D(worldPos, fract(frameTimeCounter*3.75));
-            finalLight.xyz += spec * shadowLerp;
-            finalLight.xyz *= mix2(mix2(0.85, 1.15, grazing),1.0, shadowLerp.x);
-            finalLight.xyz *= mix2(0.9, 1.1, lightVariation);
-            lightMask *= length(shadowLerp) * isCave;*/
-            //finalLight.xyz *= 0.99 + lightVariationNoise(texCoord) * 0.05;
-            //if(waterTest > 0) finalLight.xyz = texture2D(colortex2, texCoord).xyz*16;
-
-            //color.xyz = mix2(color.xyz, color2, detectSky);
-            
-            //color.xyz = blindEffect(color.xyz, texCoord);
         #endif
 
         outcolor = vec4(pow2(color.xyz, vec3(1/GAMMA)), 1.0);
         outlight = encodeLight(finalLight,MAX_LIGHT);
         outbufferD = texBuffer6;
         outbufferD.x = outbufferD.z;
-        #if AO > 0
-            float aoAmount = 1.0;
-            float depthTest = step(1.0, depth);
-            aoAmount = mix2(calcAO(texCoord, footPos, 25, depthtex0, colortex1),DHcalcAO(texCoord, footPos, 25, colortex6, colortex1),depthTest);
-            #ifdef POM
-                float aoHeight = pow2(texture2D(colortex11, texCoord).z * 15.0,2.2);
-                aoAmount *= 2.0 - clamp(aoHeight,0,2);
-            #endif
-            outbufferD.z = aoAmount;
-            imageStore(cimage15, ivec2(texCoord * imageSize(cimage15)), vec4(aoAmount));
-        #endif
+
         outbufferE = vec4(length(shadowLerp), texture2D(colortex12, texCoord).r, encodeDist(linearDepth1,far), 1.0);
     }
 #endif

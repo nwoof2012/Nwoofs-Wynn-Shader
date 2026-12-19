@@ -9,12 +9,14 @@
 #define GTAO_STRENGTH 1.0 // [0.0 0.5 1.0 1.5 2.0 2.5 3.0 3.5 4.0 4.5 5.0]
 #define GTAO_STRENGTH_PLANT 0.75 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 1.75 2.0 2.25 2.5 2.75 3.0 3.25 3.5 3.75 4.0 4.25 4.5 4.75 5.0]
 
-#define GTAO_NUM_DIRS 4 // [2 4 8 16]
-#define GTAO_NUM_STEPS 2 // [1 2 4 8]
+#define GTAO_NUM_DIRS 2 // [2 4 8 16]
+#define GTAO_NUM_STEPS 4 // [1 2 4 8]
 
-#define GTAO_RADIUS 100.0 // [25.0 50.0 75.0 100.0]
+#define GTAO_RADIUS 1.5 // [1.0 1.25 1.5 1.75 2.0]
 #define GTAO_MIN_RADIUS 0.0
 #define GTAO_MAX_RADIUS 100.0
+
+#define GTAO_THICKNESS 0.5
 
 #define GTAO_MIN_INTENSITY 0.05 // [0.05 0.1 0.15 0.2 0.25 0.3 0.35 0.4 0.45 0.5]
 
@@ -250,6 +252,92 @@ float calcGTAO(vec2 UVs, vec3 footPos, int kernelSize, sampler2D depthMask, samp
 
     ao = 1.0 - pow2(ao / float(GTAO_NUM_DIRS), 1.0) * AO_STRENGTH;
     return clamp(ao, GTAO_MIN_INTENSITY, 1.0);
+}
+
+float ign(vec2 pixel) {
+    return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
+}
+
+float integrateArc(float h1, float h2, float n) {
+    float cosN = cos(n);
+    float sinN = sin(n);
+    return 0.25 * (
+        (-cos(2.0 * h1 - n) + cosN + 2.0 * h1 * sinN) +
+        (-cos(2.0 * h2 - n) + cosN + 2.0 * h2 * sinN)
+    );
+}
+
+float calcGTAO(vec2 uv, vec3 viewPos, vec3 viewNormal) {
+    vec3 viewDir = normalize2(-viewPos);
+
+    float projScale = gbufferProjection[1][1] * 0.5;
+    float screenRadius = clamp((GTAO_RADIUS * projScale) / max(-viewPos.z, 0.1),0,1);
+    if (screenRadius < 0.001) return 1.0;
+
+    vec2 screenAspect = vec2(viewHeight / viewWidth, 1.0);
+    vec2 jitterCoord = gl_FragCoord.xy + float(frameCounter % 64) * vec2(0.754877666, 0.56984029);
+    float noisePhi = fract(sin(dot(jitterCoord, vec2(12.9898, 78.233))) * 43758.5453) * PI;
+    float noiseStep = fract(sin(dot(jitterCoord, vec2(39.346, 11.135))) * 24634.6345);
+
+    float visibility = 0.0;
+
+    for (float slice = 0.0; slice < GTAO_NUM_DIRS; slice++) {
+        float phi = (PI / GTAO_NUM_DIRS) * slice + noisePhi;
+        vec2 omega = vec2(cos(phi), sin(phi));
+        vec2 screenDir = omega * screenAspect;
+
+        vec3 orthoDir = vec3(omega, 0.0) - dot(vec3(omega, 0.0), viewDir) * viewDir;
+        vec3 axis = cross(vec3(omega, 0.0), viewDir);
+        vec3 projNormal = viewNormal - axis * dot(viewNormal, axis);
+        float projNormalLen = length(projNormal);
+        if (projNormalLen < 1e-5) continue;
+
+        float cosN = clamp(dot(projNormal / projNormalLen, viewDir), -1.0, 1.0);
+        float sgnN = sign(dot(orthoDir, projNormal));
+        float n = sgnN * acos(cosN);
+
+        float cosHorizonMin1 = cos(n + HALF_PI);
+        float cosHorizonMin2 = cos(n - HALF_PI);
+        float maxCosH1 = cosHorizonMin1;
+        float maxCosH2 = cosHorizonMin2;
+
+        for (float stepIdx = 0.0; stepIdx < GTAO_NUM_STEPS; stepIdx++) {
+            float stepFrac = (stepIdx + noiseStep) / GTAO_NUM_STEPS;
+            stepFrac *= stepFrac;
+            vec2 sampleOffset = screenDir * (stepFrac * screenRadius);
+
+            // Positive direction (+omega)
+            vec2 uv1 = uv + sampleOffset;
+            if (uv1 == clamp(uv1, 0.0, 1.0)) {
+                vec3 diff1 = getViewPos(uv1, texture2D(depthtex0, uv1).x) - viewPos;
+                float dist1 = length(diff1);
+                if (dist1 > 1e-4) {
+                    float cosH1 = dot(diff1 / dist1, viewDir) - 0.04;
+                    float falloff1 = clamp((GTAO_RADIUS - dist1) / GTAO_THICKNESS, 0.0, 1.0);
+                    maxCosH1 = max(maxCosH1, mix2(cosHorizonMin1, cosH1, falloff1));
+                }
+            }
+
+            // Negative direction (-omega)
+            vec2 uv2 = uv - sampleOffset;
+            if (uv2 == clamp(uv2, 0.0, 1.0)) {
+                vec3 diff2 = getViewPos(uv2, texture2D(depthtex0, uv2).x) - viewPos;
+                float dist2 = length(diff2);
+                if (dist2 > 1e-4) {
+                    float cosH2 = dot(diff2 / dist2, viewDir) - 0.04;
+                    float falloff2 = clamp((GTAO_RADIUS - dist2) / GTAO_THICKNESS, 0.0, 1.0);
+                    maxCosH2 = max(maxCosH2, mix2(cosHorizonMin2, cosH2, falloff2));
+                }
+            }
+        }
+
+        float h1 = n + clamp(acos(clamp(maxCosH1, -1.0, 1.0)) - n, -HALF_PI, HALF_PI);
+        float h2 = n + clamp(-acos(clamp(maxCosH2, -1.0, 1.0)) - n, -HALF_PI, HALF_PI);
+
+        visibility += projNormalLen * integrateArc(h1, h2, n);
+    }
+
+    return clamp(visibility / GTAO_NUM_DIRS, 0.0, 1.0);
 }
 
 float calcAO(vec2 UVs, vec3 footPos, int kernelSize, sampler2D depthMask, sampler2D normalMap) {

@@ -47,6 +47,22 @@ vec3 decodeFaceNormal(uint face) {
     );
 }
 
+vec3 getWorldTangent(uint face) {
+    vec3 worldTangent;
+    if (face == 0u || face == 1u) {
+        worldTangent = vec3(1.0, 0.0, 0.0);
+    } else if (face == 2u) {
+        worldTangent = vec3(-1.0, 0.0, 0.0);
+    } else if (face == 3u) {
+        worldTangent = vec3(1.0, 0.0, 0.0);
+    } else if (face == 4u) {
+        worldTangent = vec3(0.0, 0.0, 1.0);
+    } else {
+        worldTangent = vec3(0.0, 0.0, -1.0);
+    }
+    return worldTangent;
+}
+
 //
 // Helper: convert screen depth → view position
 //
@@ -68,6 +84,12 @@ vec3 reconstructFootPos() {
     vec4 foot = vxModelViewInv * view;
     
     return foot.xyz / foot.w;
+}
+
+mat3 tbnNormalTangent(vec3 normal, vec3 tangent, uint face) {
+    vec3 bitangent = cross(tangent, normal);
+    if(face == 0u) bitangent = -bitangent;
+    return mat3(tangent, bitangent, normal);
 }
 
 //
@@ -95,6 +117,8 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
     normal = normalize(normal);
     vec3 viewNormal = normalize((vxModelView * vec4(normal, 0.0)).xyz);
 
+    mat3 tbn = tbnNormalTangent(normal, getWorldTangent(parameters.face), parameters.face);
+
     vec2 uv = gl_FragCoord.xy * texelSize;
 
     vec4 albedo = parameters.sampledColour * parameters.tinting;
@@ -109,11 +133,30 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
 
     vec3 footPos = reconstructFootPos();
 
+    vec3 worldPos = footPos + cameraPosition;
+
     // -----------------------------------------
     // 5. Define water normals
     // -----------------------------------------
-    vec3 waterNormal = texture(water, fract(footPos.xz + cameraPosition.xz + ((frameCounter)/90f)*0.5f) * 0.035f).yzx * texture(water, fract(footPos.xz - cameraPosition.xz + ((frameCounter)/90f)*0.5f) * 0.035f).yzx * 2 - 1;
-    if(isWater) normal = waterNormal;
+    //vec3 waterNormal = normalize(tbn * (texture(water, fract(footPos.xz + cameraPosition.xz + ((frameCounter)/90f)*0.5f) * 0.035f).yzx * texture(water, fract(footPos.xz - cameraPosition.xz + ((frameCounter)/90f)*0.5f) * 0.035f).zyx * 2 - 1));
+    if(isWater) {
+        vec3 n = normalize(normal);
+
+        vec3 an = abs(n);
+        vec2 uvX = worldPos.zy;
+        vec2 uvY = worldPos.xz;
+        vec2 uvZ = worldPos.xy;
+
+        vec2 waterUV =
+            uvX * step(max(an.y, an.z), an.x) +
+            uvY * step(max(an.x, an.z), an.y) +
+            uvZ * step(max(an.x, an.y), an.z);
+        
+        vec3 noiseMapA = texture(water, (waterUV + ((frameCounter)/90f)*0.5f) * 0.035f).xyz;
+        vec3 noiseMapB = texture(water, (waterUV - ((frameCounter)/90f)*0.5f) * 0.035f).xyz;
+        vec3 waterNormal = noiseMapA.xyz * noiseMapB.xyz * 2 - 1;
+        normal = normalize(tbn * waterNormal);
+    }
 
     // -----------------------------------------
     // 6. Basic lighting (replace with your own)
@@ -140,7 +183,7 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
     NORMAL = vec4(normal*0.5 + 0.5,1.0);
 
     WRITE_WATER.r = isWater? 1.0 : 0.0;
-    WRITE_WATER.g = 0.0;
+    WRITE_WATER.gb = vec2(0.0);
     WRITE_WATER.a = 1.0;
 
     WRITE_DIST.y = length(footPos);
@@ -152,5 +195,5 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
 
     WRITE_LIGHT.rg = vec2(parameters.lightMap.x, skylightLevel);
 
-    WRITE_VOXYDEPTH.rgba = vec4(texture(vxDepthTexOpaque, uv.xy).r, texture(vxDepthTexTrans, uv.xy).r, 0.0, 1.0);
+    WRITE_VOXYDEPTH.rgba = vec4(0.0, texture(vxDepthTexTrans, uv.xy).r, 0.0, 1.0);
 }

@@ -124,10 +124,17 @@
         return total;
     }
 
+    uniform bool isBiomeEnd;
+    uniform float seFactor;
+    uniform float corruptionFactor;
+    uniform float dryFactor;
+
     mediump float get_cloud(vec3 p, float cloudBase) {
+        float rainLerp = rainFactor * (1 - seFactor) * (1 - dryFactor) * (1 - corruptionFactor);
+
         float baseNoise = fractal_noise3D(p) * fractal_noise3D(p * 0.1) * fractal_noise3D(p * 0.3);
 
-        float rainCoverageBias = rainFactor * 0.4;
+        float rainCoverageBias = rainLerp * 0.4;
 
         float cloudDensity = pow2((baseNoise * 4.0 + rainCoverageBias - 0.5) * 1.5 + 0.5, 1.0/(0.25 + rainFactor * 2.5));
 
@@ -135,11 +142,6 @@
 
         return clamp(cloudDensity * heightAlpha, 0.0, 1.0);
     }
-
-    uniform bool isBiomeEnd;
-    uniform float seFactor;
-    uniform float corruptionFactor;
-    uniform float dryFactor;
 
     vec3 cloudLight;
     vec3 cloudAmbience;
@@ -311,20 +313,18 @@
         vec4 lightColorTex = texture2D(colortex2, texCoord);
 
         //vec3 decodedLight = decodeLight(lightColorTex.xyz,MAX_LIGHT);
+
+        float rainLerp = rainFactor * (1 - seFactor) * (1 - dryFactor) * (1 - corruptionFactor);
         
         #if CLOUD_STYLE == 1
-            //clouds = renderVolumetricClouds(p, rayDir, sunWorldPos, cloud_time);
             if(rayDir.y > 0.0) {
                 vec3 player = vec3(uv, 0.0);
-                //vec3 player2 = vec3(uv2, 0);
                 for(float i = 0; i < CLOUD_STEPS; i++) {
+                    if(clouds.a >= 0.99) continue;
                     vec3 ray_pos = player + rayDir*(i-random3D(vec3(texCoord,i))*0.0025)*cloudScale;
-                    //ray_pos *= mix2(CLOUD_BASE, CLOUD_TOP, i/CLOUD_STEPS) * 0.005;
-                    vec4 cloud = vec4(get_cloud(ray_pos, player.y * 0.25));
-                    //cloud = mix2(cloud, max(cloud, get_cloud(ray_pos + 8)), rainFactor);
-                    //cloud.rgba *= 0.65 * (1 - rainFactor) + 0.35;
-                    //cloud.rgba = clamp(cloud.rgba, 0, 1);
-                    //if(cloud.a <= 0.0) continue;
+                    float density = get_cloud(ray_pos, player.y * 0.25);
+                    if(density < 0.001) continue;
+                    vec4 cloud = vec4(density);
                     cloud.rgb = vec3(1.0);
 
                     vec3 ray_s_pos = ray_pos;
@@ -335,7 +335,7 @@
                         ray_s_pos = ray_pos + sunWorldDir*(s-random3D(vec3(texCoord,s))*0.0025)*cloudScale;
 
                         float cloud_shading = pow2(get_cloud(ray_s_pos, player.y * 0.25)/6,1.0);
-                        lightAmount *= 1.0 - cloud_shading * vec3(1.1, 1.2, 1.3);
+                        lightAmount *= exp(-cloud_shading * vec3(1.1, 1.2, 1.3));
                     }
 
                     lightAmount += light.r * pow2(sun_dot,1.0+20.0*(light.r));
@@ -346,94 +346,24 @@
                         ray_s_pos = ray_pos + vec3(0, 1, 0)*(s-random3D(vec3(texCoord,s))*0.0025)*cloudScale;
 
                         float cloud_shading = pow2(get_cloud(ray_s_pos, player.y * 0.25)/6,2.0);
-                        //lightAmount *= 1.0 - cloud_shading;
-                        sky_color_final *= 1.0 - cloud_shading * vec3(1.1, 1.2, 1.3);
+                        sky_color_final *= exp(-cloud_shading * vec3(1.1, 1.2, 1.3));
                     }
-                    //lightAmount += lightAmount.r*pow2(sun_dot,1.0+20.0*lightAmount.r) * (1 - rainFactor);
-                    //cloud.a = mix2(cloud.a, pow2(cloud.a, 0.75), rainFactor * timeBlendFactor);
-                    //cloud.rgb *= (lightAmount*(0.25 + 0.75 * (1 - rainFactor))+skyInfluenceColor * 0.5 + vec3(AMBIENT_LIGHT_R, AMBIENT_LIGHT_G, AMBIENT_LIGHT_B) * 0.75) * max(rainFactor, 1 - max(seFactor, timeBlendFactor) * 0.75);
-                    //cloud = mix2(cloud, pow2(cloud, vec4(0.75)), rainFactor);
                     cloud.rgb *= clamp(lightAmount + sky_color_final*0.5 + 0.4 * skyInfluenceColor, 0.0, 1.0);
 
                     clouds.rgb = mix2(clouds.rgb, cloud.rgb, (1.0 - clouds.a) * cloud.a);
                     clouds.a = clamp(cloud.a + (1.0 - clouds.a) * cloud.a, 0, 1);
                 }
-                //clouds.a = smoothstep(0.4 * (1 - rainFactor), 0.6 + 0.4 * rainFactor, clouds.a);
-                //clouds.a = pow2(clouds.a, 0.25);
-                //clouds.a = clamp(clouds.a, 0, 1);
-                //clouds.rgb = vec3(1.0);
-                //clouds.rgb *= 1.0 - clamp(clouds.a - 0.5, 0.0, 0.25);
                 float lightBrightness = pow2(dot(clouds.rgb, vec3(0.2126, 0.7152, 0.0722)),2.0);
                 vec3 cloudsNight = clouds.rgb * vec3(AMBIENT_LIGHT_R, AMBIENT_LIGHT_G, AMBIENT_LIGHT_B) * mix2(0.005, 0.45, lightBrightness);
                 vec3 cloudsSunset = mix2(vec3(AMBIENT_LIGHT_R, AMBIENT_LIGHT_G, AMBIENT_LIGHT_B), clouds.rgb, 1 - smoothstep(0.9, 1.0, lightBrightness));
+                vec3 cloudsSe = pow2(clouds.rgb,vec3(1/2.2)) * vec3(0.9,0.1,0.6) * 0.5;
                 clouds.rgb = mix3(clouds.rgb, cloudsSunset, cloudsNight, timeBlendFactor, 0.5);
-                clouds.rgb = mix2(clouds.rgb, pow2(clouds.rgb,vec3(0.5)) * 0.5, rainFactor);
+                clouds.rgb = mix2(clouds.rgb, cloudsSe, seFactor);
+                clouds.rgb = mix2(clouds.rgb, pow2(clouds.rgb,vec3(0.5)) * 0.5, rainLerp);
             } else {
                 clouds = vec4(0.0);
             }
-            //float cloudFog = 1/rayY;
         #endif
-
-        /*#if BKG_CLOUDS == 1
-            if(rayDir.y > 0.0) {
-                vec3 player = vec3(uv, 0.0);
-                //vec3 player2 = vec3(uv2, 0);
-                for(float i = 0; i < CLOUD_STEPS_BKG; i++) {
-                    vec3 ray_pos = player + rayDir*(i-random3D(vec3(texCoord,i))*0.0025)*cloudScale * 50;
-                    //ray_pos *= mix2(CLOUD_BASE, CLOUD_TOP, i/CLOUD_STEPS) * 0.005;
-                    vec4 cloud = vec4(get_cloud(ray_pos));
-                    //cloud = mix2(cloud, max(cloud, get_cloud(ray_pos + 8)), rainFactor);
-                    //cloud.rgba *= 0.65 * (1 - rainFactor) + 0.35;
-                    //cloud.rgba = clamp(cloud.rgba, 0, 1);
-                    //if(cloud.a <= 0.0) continue;
-                    cloud.rgb = vec3(1.0);
-
-                    vec3 ray_s_pos = ray_pos;
-
-                    vec3 lightAmount = sunlightAlbedo;
-                    float cloud_top = player.y + CLOUD_STEPS_BKG;
-                    for(float s = 0; s < 5.0 && ray_s_pos.y < cloud_top; s++) {
-                        ray_s_pos = ray_pos + sunWorldDir*(s-random3D(vec3(texCoord,s))*0.0025)*cloudScale * 50;
-
-                        float cloud_shading = pow2(get_cloud(ray_s_pos),1.0);
-                        lightAmount *= 1.0 - cloud_shading * vec3(1.1, 1.2, 1.3);
-                    }
-
-                    lightAmount += light.r * pow2(sun_dot,1.0+20.0*(light.r));
-
-                    vec3 sky_color_final = skyInfluenceColor;
-            
-                    for(float s = 0; s < 3.0; s++) {
-                        ray_s_pos = ray_pos + vec3(0, 1, 0)*(s-random3D(vec3(texCoord,s))*0.0025)*cloudScale * 50;
-
-                        float cloud_shading = pow2(get_cloud(ray_s_pos),2.0);
-                        //lightAmount *= 1.0 - cloud_shading;
-                        sky_color_final *= 1.0 - cloud_shading * vec3(1.1, 1.2, 1.3);
-                    }
-                    //lightAmount += lightAmount.r*pow2(sun_dot,1.0+20.0*lightAmount.r) * (1 - rainFactor);
-                    //cloud.a = mix2(cloud.a, pow2(cloud.a, 0.75), rainFactor * timeBlendFactor);
-                    //cloud.rgb *= (lightAmount*(0.25 + 0.75 * (1 - rainFactor))+skyInfluenceColor * 0.5 + vec3(AMBIENT_LIGHT_R, AMBIENT_LIGHT_G, AMBIENT_LIGHT_B) * 0.75) * max(rainFactor, 1 - max(seFactor, timeBlendFactor) * 0.75);
-                    //cloud = mix2(cloud, pow2(cloud, vec4(0.75)), rainFactor);
-                    cloud.rgb *= clamp(lightAmount + sky_color_final*0.5 + 0.4 * skyInfluenceColor, 0.0, 1.0);
-
-                    clouds2.rgb = mix2(clouds.rgb, cloud.rgb, (1.0 - clouds.a) * cloud.a);
-                    clouds2.a = clamp(cloud.a + (1.0 - clouds.a) * cloud.a, 0, 1);
-                }
-                //clouds.a = smoothstep(0.4 * (1 - rainFactor), 0.6 + 0.4 * rainFactor, clouds.a);
-                //clouds.a = pow2(clouds.a, 0.25);
-                //clouds.a = clamp(clouds.a, 0, 1);
-                //clouds.rgb = vec3(1.0);
-                //clouds.rgb *= 1.0 - clamp(clouds.a - 0.5, 0.0, 0.25);
-                clouds2.rgb *= mix2(vec3(1.0), vec3(AMBIENT_LIGHT_R, AMBIENT_LIGHT_G, AMBIENT_LIGHT_B) * 0.65, timeBlendFactor);
-                clouds2.rgb = mix2(clouds.rgb, pow2(clouds.rgb,vec3(0.5)) * 0.5, rainFactor);
-            } else {
-                clouds2 = vec4(0.0);
-            }
-
-            clouds = mix2(clouds2, clouds, 0.75 + 0.25 * smoothstep(0, 0.1, clouds.a));
-        #endif*/
-
-        //imageStore(cimage9, ivec2(texCoord * vec2(viewWidth, viewHeight)/CLOUD_RESOLUTION_REDUCTION), clouds);
 
         old_raydir.xyz = (gbufferPreviousModelView * vec4(last_world_pos_dir, 1.0)).xyz;
         old_raydir = gbufferPreviousProjection * vec4(old_raydir.xyz, 1.0);
@@ -450,8 +380,6 @@
         }
 
         outclouds = mix2(clouds, ray_color, 0.25);
-
-        //outcolor = vec4(pow2(color,vec3(1/GAMMA)), 1.0);
     }
 #endif
 

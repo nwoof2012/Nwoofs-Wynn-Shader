@@ -15,7 +15,7 @@
 
 //<----------------------[Light Colors]---------------------->\\
 // Ambient Occlusion Medthod (0 = Off, 1 = SSAO, 2 = GTAO)
-#define AO 1 // [0 1 2]
+#define AO 2 // [0 1 2]
 
 #define AO_SCALE 1 // [0 1 2 3]
 
@@ -191,7 +191,7 @@
 #define SHADOW_SAMPLES 2
 
 // Texture Resolution
-#define SHADOW_RES 4096 // [128 256 512 1024 2048 4096 8192]
+#define SHADOW_RES 2048 // [128 256 512 1024 2048 4096 8192]
 
 // Maximum Distance
 #define SHADOW_DIST 12 // [4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32]
@@ -288,7 +288,7 @@
 #define CORRUPTION_I 1.0f // [0.5f 0.6f 0.7f 0.8f 0.9f 1.0f 1.1f 1.2f 1.3f 1.4f 1.5f]
 
 // Desaturation (0 = Fully Saturated, 1 = Grayscale)
-#define DESATURATION_BASE 0.1 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0];
+#define DESATURATION_BASE 0.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0];
 
 // Silent Expanse Desaturation Factor (0 = Grayscale, 1 = Fully Saturated)
 #define MIN_SE_SATURATION 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0]

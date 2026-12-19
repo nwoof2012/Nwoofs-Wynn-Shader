@@ -13,7 +13,7 @@ value.SHADOW_RES.256=256px
 value.SHADOW_RES.512=512px
 value.SHADOW_RES.1024=1024px
 value.SHADOW_RES.2048=2048px
-value.SHADOW_RES.4096=§aDefault
+value.SHADOW_RES.4096=4096px
 value.SHADOW_RES.8192=8192px
 
 option.SHADOW_DIST=§7Shadow Distance

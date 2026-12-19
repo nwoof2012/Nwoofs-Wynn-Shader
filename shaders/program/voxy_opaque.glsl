@@ -79,5 +79,5 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
     WRITE_DIST.y = length(footPos);
     WRITE_DIST.w = 1.0;
 
-    WRITE_VOXYDEPTH.rgba = vec4(texture(vxDepthTexOpaque, uv.xy).r, texture(vxDepthTexTrans, uv.xy).r, 0.0, 1.0);
+    WRITE_VOXYDEPTH.rgba = vec4(texture(vxDepthTexOpaque, uv.xy).r, 0.0, 0.0, 1.0);
 }

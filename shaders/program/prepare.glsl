@@ -149,7 +149,7 @@
 
                     vec4 propagatedLight = neighborLight * 0.88;
 
-                    lightColor = mix2(lightColor, propagatedLight, step(lightColor.w, propagatedLight.w));
+                    lightColor = max(lightColor, propagatedLight);
                 }
             #endif
 

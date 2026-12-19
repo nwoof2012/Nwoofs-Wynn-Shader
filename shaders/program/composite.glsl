@@ -1194,6 +1194,12 @@
         return finalColor;
     }
 
+    vec3 getViewPos(vec2 uv, float depth) {
+        vec3 ndc = vec3(uv, depth) * 2.0 - 1.0;
+        vec4 viewPos = gbufferProjectionInverse * vec4(ndc, 1.0);
+        return viewPos.xyz/viewPos.w;
+    }
+
     #include "/lib/world/timeCycle.glsl"
     #include "/lib/lighting/ambientOcclusion.glsl"
 
@@ -1782,38 +1788,7 @@
                 if(texture2D(colortex12, TexCoords2).g > 0.0 || texture2D(colortex5, TexCoords).r == 1.0) TexCoords2 = TexCoords;
             #endif
             gl_FragData[0] = texture2D(colortex0,TexCoords2);
-            #ifdef VOXY
-                mediump float waterTest = texture2D(colortex5, TexCoords).r;
-
-                if(waterTest >= 1.0)
-                {
-                    vec3 worldPos = screenToWorld(TexCoords, texture2D(depthtex0, TexCoords).x);
-                    vec3 Normal = normalize2(texture2D(colortex1, TexCoords).rgb * 2.0f -1.0f);
-                    vec3 an = abs(Normal);
-                    vec2 uvX = worldPos.zy;
-                    vec2 uvY = worldPos.xz;
-                    vec2 uvZ = worldPos.xy;
-
-                    vec2 waterUV =
-                        uvX * step(max(an.y, an.z), an.x) +
-                        uvY * step(max(an.x, an.z), an.y) +
-                        uvZ * step(max(an.x, an.y), an.z);
-
-                    vec4 noiseMapA = texture2D(water, (waterUV + ((frameCounter)/90f)*0.5f) * 0.035f);
-                    vec4 noiseMapB = texture2D(water, (waterUV - ((frameCounter)/90f)*0.5f) * 0.035f);
-
-                    mat3 tbn = tbnNormalTangent((gbufferModelView * vec4(Normal,1.0)).xyz, Tangent);
-
-                    vec4 finalNoise = noiseMapA * noiseMapB * 2 - 1;
-                    Normal = tbn * finalNoise.xyz;
-
-                    gl_FragData[1] = vec4(Normal * 0.5 + 0.5, 1.0);
-                } else {
-                    gl_FragData[1] = texture2D(colortex1,TexCoords2);
-                }
-            #else
-                gl_FragData[1] = texture2D(colortex1,TexCoords2);
-            #endif
+            gl_FragData[1] = texture2D(colortex1,TexCoords2);
             gl_FragData[2] = texture2D(colortex2,TexCoords2);
             gl_FragData[3] = vec4(TexCoords2, pomHeight, 1.0);
         #endif

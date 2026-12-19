@@ -105,19 +105,19 @@
     }
 
     vec3 calcSkyColor(vec3 pos, vec3 currentColorA, vec3 currentColorB, vec4 noiseColor) {
-        mediump float upDot = dot(pos, gbufferModelView[1].xyz);
-        mediump float lerpAmount = fogify(max(clamp(upDot,0,1),0.0), 0.25);
+        float upDot = dot(pos, gbufferModelView[1].xyz);
+        float lerpAmount = fogify(max(clamp(upDot,0,1),0.0), 0.25);
         vec3 sky = mix2(currentColorB, currentColorA, lerpAmount);
-        mediump float lerpAmount2 = clamp(lerpAmount * 2 - 1, 0, 1);
-        vec3 cloudColorA = vec3(CLOUD_COLOR_A_R, CLOUD_COLOR_A_G, CLOUD_COLOR_A_B);
-        vec3 cloudColorB = vec3(CLOUD_COLOR_B_R, CLOUD_COLOR_B_G, CLOUD_COLOR_B_B);
-        if(rainFactor > 0.0f && !isBiomeDry) {
-            cloudColorA = mix2(cloudColorA,1/vec3(CLOUD_COLOR_RAIN_A_R, CLOUD_COLOR_RAIN_A_G, CLOUD_COLOR_RAIN_A_B), rainFactor);
-            cloudColorB = mix2(cloudColorB,vec3(CLOUD_COLOR_RAIN_B_R, CLOUD_COLOR_RAIN_B_G, CLOUD_COLOR_RAIN_B_B), rainFactor);
-        }
-        vec3 clouds = pow2(mix2(cloudColorA, cloudColorB, noiseColor.y),vec3(-1.5));
-        vec3 cloudSky = mix2(sky,mix2(sky, clouds, noiseColor.y), pow2(1-lerpAmount2, 1/GAMMA));
+        float lerpAmount2 = clamp(lerpAmount * 2 - 1, 0, 1);
         #ifdef SHADER_CLOUDS
+            vec3 cloudColorA = vec3(CLOUD_COLOR_A_R, CLOUD_COLOR_A_G, CLOUD_COLOR_A_B);
+            vec3 cloudColorB = vec3(CLOUD_COLOR_B_R, CLOUD_COLOR_B_G, CLOUD_COLOR_B_B);
+            if(rainFactor > 0.0f && !isBiomeDry) {
+                cloudColorA = mix2(cloudColorA,1/vec3(CLOUD_COLOR_RAIN_A_R, CLOUD_COLOR_RAIN_A_G, CLOUD_COLOR_RAIN_A_B), rainFactor);
+                cloudColorB = mix2(cloudColorB,vec3(CLOUD_COLOR_RAIN_B_R, CLOUD_COLOR_RAIN_B_G, CLOUD_COLOR_RAIN_B_B), rainFactor);
+            }
+            vec3 clouds = pow2(mix2(cloudColorA, cloudColorB, noiseColor.y),vec3(-1.5));
+            vec3 cloudSky = mix2(sky,mix2(sky, clouds, noiseColor.y), pow2(1-lerpAmount2, 1/GAMMA));
             return cloudSky;
         #else
             return sky;
@@ -402,8 +402,8 @@
         
         // Sample noise for oldschool clouds
         #ifdef SHADER_CLOUDS
-            vec4 noiseA = texture2D(noisetex,transformedDir.st * vec2(0.25, 1.0) * vec2(1.0/CLOUD_SCALE_A) + vec2(timeOfDay/6000 * CLOUD_SPEED_A, 0f));
-            vec4 noiseB = texture2D(noisetex,transformedDir.st * vec2(0.25, 1.0) * vec2(1.0/CLOUD_SCALE_B) - vec2(timeOfDay/6000 * CLOUD_SPEED_B, 0f));
+            vec4 noiseA = texture2D(noisetex,footDir.st * vec2(0.25, 1.0) * vec2(1.0/(CLOUD_SCALE_A * 5)) + vec2(timeOfDay/6000 * CLOUD_SPEED_A, 0f));
+            vec4 noiseB = texture2D(noisetex,footDir.st * vec2(0.25, 1.0) * vec2(1.0/(CLOUD_SCALE_B * 5)) - vec2(timeOfDay/6000 * CLOUD_SPEED_B, 0f));
             vec4 noise = mix2(vec4(0f), noiseB, noiseA.g);
         #else
             vec4 noise = vec4(0.0);
